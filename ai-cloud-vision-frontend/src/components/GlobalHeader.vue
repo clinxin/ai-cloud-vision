@@ -1,142 +1,160 @@
-<script setup lang="ts">
-import type { MenuProps } from 'ant-design-vue'
-import { computed } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
-
-type HeaderMenuItem = {
-  key: string
-  label: string
-  path: string
-}
-
-const props = withDefaults(
-  defineProps<{
-    menuItems: HeaderMenuItem[]
-    selectedKeys?: string[]
-  }>(),
-  {
-    menuItems: () => [],
-    selectedKeys: () => [],
-  },
-)
-
-const router = useRouter()
-const route = useRoute()
-
-const internalSelectedKeys = computed(() => {
-  if (props.selectedKeys.length) return props.selectedKeys
-  const active =
-    props.menuItems.find((item) => item.path === route.path) ??
-    props.menuItems[0]
-  return active?.key ? [active.key] : []
-})
-
-const menuItems = computed<MenuProps['items']>(() =>
-  props.menuItems.map((item) => ({
-    key: item.key,
-    label: item.label,
-  })),
-)
-
-const handleMenuClick: MenuProps['onClick'] = ({ key }) => {
-  const target = props.menuItems.find((item) => item.key === key)
-  if (target && target.path !== route.path) {
-    router.push(target.path)
-  }
-}
-
-const logoSrc =
-  'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAABFElEQVR4nO3WsQ2AMAxF0V+6xVnEJMhgmSh8S7TmDNzj5nKRAQAAAAAAAAAA4OaZb5R2wbVuQ9Qx1rQCNZEz7Nd6CM1kTPs13oIzWRM+zXegjNZEz7Nd6CM1kTPs13oILeff7xqACIJpVqvVaq/32bXbPWgAiCaVar1Wqv99m12z1oAIgmlWq9Vqr/fZtds9aACIJpVqvVaq/32bXbPWgAiCaVar1Wqv99m12z1oAIgmlWq9Vqr/fZtds9aACIJpVqvVaq/32bXbPWgAiCaVar1Wqv99m12z1oAIgmlWq9Vqr/fZtds9aACIJpVqvVaq/32bXbPWgAiCaVar1Wqv99m12z1oAIgmlWq9Vql3v7/Y7tYB+hxn3tvX7l2r1QAAAAAAAAAAAABgPwF6EJbJY7FxMQAAAABJRU5ErkJggg=='
-</script>
-
 <template>
-  <a-layout-header class="global-header">
-    <div class="brand">
-      <img class="brand__logo" :src="logoSrc" alt="AI 云视 logo" />
-      <span class="brand__title">AI 云视项目</span>
-    </div>
-
-    <a-menu
-      class="nav-menu"
-      mode="horizontal"
-      :selected-keys="internalSelectedKeys"
-      :items="menuItems"
-      @click="handleMenuClick"
-    />
-
-    <div class="user-entry">
-      <a-button type="primary">登录</a-button>
-    </div>
+  <a-layout-header class="header">
+    <a-row :wrap="false">
+      <!-- 左侧：Logo和标题 -->
+      <a-col flex="200px">
+        <RouterLink to="/">
+          <div class="header-left">
+            <img class="logo" src="@/assets/logo.jpg" alt="Logo" />
+            <h1 class="site-title">云视 - 应用生成</h1>
+          </div>
+        </RouterLink>
+      </a-col>
+      <!-- 中间：导航菜单 -->
+      <a-col flex="auto">
+        <a-menu
+          v-model:selectedKeys="selectedKeys"
+          mode="horizontal"
+          :items="menuItems"
+          @click="handleMenuClick"
+        />
+      </a-col>
+      <!-- 右侧：用户操作区域 -->
+      <a-col>
+        <div class="user-login-status">
+          <div v-if="loginUserStore.loginUser.id">
+            <div v-if="loginUserStore.loginUser.id">
+              <a-dropdown>
+                <a-space>
+                  <a-avatar :src="loginUserStore.loginUser.userAvatar" />
+                  {{ loginUserStore.loginUser.userName ?? '无名' }}
+                </a-space>
+                <template #overlay>
+                  <a-menu>
+                    <a-menu-item @click="doLogout">
+                      <LogoutOutlined />
+                      退出登录
+                    </a-menu-item>
+                  </a-menu>
+                </template>
+              </a-dropdown>
+            </div>
+          </div>
+          <div v-else>
+            <a-button type="primary" href="/user/login">登录</a-button>
+          </div>
+        </div>
+      </a-col>
+    </a-row>
   </a-layout-header>
 </template>
 
+<script setup lang="ts">
+import { computed, h, ref } from 'vue'
+import { useRouter } from 'vue-router'
+import type { MenuProps } from 'ant-design-vue'
+import { message } from 'ant-design-vue'
+import { useLoginUserStore } from '@/stores/loginUser.ts'
+import { HomeOutlined, LogoutOutlined } from '@ant-design/icons-vue'
+import { userLogout } from '@/api/userController.ts'
+
+const loginUserStore = useLoginUserStore()
+loginUserStore.fetchLoginUser()
+
+const router = useRouter()
+// 当前选中菜单
+const selectedKeys = ref<string[]>(['/'])
+// 监听路由变化，更新当前选中菜单
+router.afterEach((to, from, next) => {
+  selectedKeys.value = [to.path]
+})
+
+// 菜单配置项
+const originItems = [
+  {
+    key: '/',
+    icon: () => h(HomeOutlined),
+    label: '主页',
+    title: '主页',
+  },
+  {
+    key: '/admin/userManage',
+    label: '用户管理',
+    title: '用户管理',
+  },
+  {
+    key: 'Github',
+    label: h('a', { href: 'https://github.com/clinxin', target: '_blank' }, 'Github'),
+    title: 'Github',
+  },
+]
+
+// 过滤菜单项
+const filterMenus = (menus = [] as MenuProps['items']) => {
+  return menus?.filter((menu) => {
+    const menuKey = menu?.key as string
+    if (menuKey?.startsWith('/admin')) {
+      const loginUser = loginUserStore.loginUser
+      if (!loginUser || loginUser.userRole !== 'admin') {
+        return false
+      }
+    }
+    return true
+  })
+}
+
+// 展示在菜单的路由数组
+const menuItems = computed<MenuProps['items']>(() => filterMenus(originItems))
+
+// 处理菜单点击
+const handleMenuClick: MenuProps['onClick'] = (e) => {
+  const key = e.key as string
+  selectedKeys.value = [key]
+  // 跳转到对应页面
+  if (key.startsWith('/')) {
+    router.push(key)
+  }
+}
+
+// 退出登录
+const doLogout = async () => {
+  const res = await userLogout()
+  if (res.data.code === 0) {
+    loginUserStore.setLoginUser({
+      userName: '未登录',
+    })
+    message.success('退出登录成功')
+    await router.push('/user/login')
+  } else {
+    message.error('退出登录失败，' + res.data.message)
+  }
+}
+</script>
+
 <style scoped>
-.global-header {
-  display: flex;
-  align-items: center;
-  gap: 16px;
+.header {
   background: #fff;
   padding: 0 24px;
-  box-shadow: 0 2px 8px rgba(15, 18, 21, 0.08);
-  position: sticky;
-  top: 0;
-  z-index: 100;
 }
 
-.brand {
+.header-left {
   display: flex;
   align-items: center;
-  gap: 8px;
-  min-width: 180px;
+  gap: 12px;
 }
 
-.brand__logo {
-  width: 40px;
-  height: 40px;
-  object-fit: cover;
-  border-radius: 8px;
+.logo {
+  height: 48px;
+  width: 48px;
 }
 
-.brand__title {
+.site-title {
+  margin: 0;
   font-size: 18px;
-  font-weight: 600;
-  color: #111;
-  white-space: nowrap;
+  color: #1890ff;
 }
 
-.nav-menu {
-  flex: 1;
-  min-width: 120px;
-  border-bottom: none;
-}
-
-.user-entry {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  min-width: 120px;
-}
-
-@media (max-width: 768px) {
-  .global-header {
-    flex-wrap: wrap;
-    padding: 12px 16px;
-  }
-
-  .brand {
-    width: 100%;
-    justify-content: center;
-  }
-
-  .nav-menu {
-    width: 100%;
-    justify-content: center;
-  }
-
-  .user-entry {
-    width: 100%;
-    justify-content: center;
-  }
+.ant-menu-horizontal {
+  border-bottom: none !important;
 }
 </style>
- 
